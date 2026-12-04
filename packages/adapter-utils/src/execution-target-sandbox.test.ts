@@ -3992,6 +3992,102 @@ describe("sandbox adapter execution targets", () => {
     }
   }, 20000);
 
+  it("opens only the board-chosen route groups on the http2 path and logs each group use", async () => {
+    const { remoteCwd } = await createSandboxWorkspace("paperclip-http2-groups-");
+    const api = await startRecordingApiServer();
+    const sessionRef: { current: http2.ClientHttp2Session | null } = { current: null };
+    let bridgeToken = "";
+    const { runner } = makeHttp2SelectionRunner((ctx) => {
+      bridgeToken = ctx.bridgeToken;
+      ctx.emitReady();
+      sessionRef.current = ctx.connectHttp2();
+    });
+    const target: AdapterSandboxExecutionTarget = {
+      ...duplexSandboxTarget(remoteCwd, runner),
+      callbackBridgeRouteGroups: ["goals", "not-a-group"],
+    };
+    const logs: Array<{ stream: "stdout" | "stderr"; chunk: string }> = [];
+
+    const bridge = await startTestDuplexBridge("run-http2-groups", target, api.origin, {
+      onLog: async (stream, chunk) => {
+        logs.push({ stream, chunk });
+      },
+    });
+    try {
+      expect(bridge?.env.PAPERCLIP_API_BRIDGE_MODE).toBe("http2_v1");
+      await waitForCondition(() => sessionRef.current !== null, "the http2 client session to open", 4000);
+      const auth = { authorization: `Bearer ${bridgeToken}`, "content-type": "application/json" };
+
+      const goal = await http2TestRequest(sessionRef.current!, {
+        method: "PATCH",
+        path: "/api/goals/goal-1",
+        headers: auth,
+        body: Buffer.from(JSON.stringify({ title: "New" }), "utf8"),
+      });
+      expect(goal.status).toBe(200);
+      // A group that is off stays closed.
+      const project = await http2TestRequest(sessionRef.current!, {
+        method: "PATCH",
+        path: "/api/projects/project-1",
+        headers: auth,
+        body: Buffer.from("{}", "utf8"),
+      });
+      expect(project.status).toBe(403);
+      expect(api.requests.map((request) => `${request.method} ${request.url}`)).toEqual(["PATCH /api/goals/goal-1"]);
+      expect(api.requests[0]).toMatchObject({ auth: "Bearer real-run-jwt", runId: "run-http2-groups" });
+
+      const stdout = logs.filter((log) => log.stream === "stdout").map((log) => log.chunk).join("");
+      expect(stdout).toContain("[paperclip] bridge: extra route groups on for this run: goals\n");
+      expect(stdout).toContain("[paperclip] bridge: allowed by group goals: PATCH /api/goals/goal-1\n");
+      expect(stdout).not.toContain(bridgeToken);
+      expect(stdout).not.toContain("real-run-jwt");
+      const stderr = logs.filter((log) => log.stream === "stderr").map((log) => log.chunk).join("");
+      expect(stderr).toContain("[paperclip] bridge: ignored unknown route groups: not-a-group\n");
+    } finally {
+      sessionRef.current?.close();
+      await bridge?.stop();
+      await api.close();
+    }
+  }, 20000);
+
+  it("opens the same route groups on the queue_v1 file bridge", async () => {
+    const { remoteCwd } = await createSandboxWorkspace("paperclip-queue-groups-");
+    const api = await startRecordingApiServer();
+    const logs: string[] = [];
+    const target: AdapterSandboxExecutionTarget = {
+      ...queueSandboxTarget(remoteCwd),
+      callbackBridgeRouteGroups: ["goals"],
+    };
+    const bridge = await startAdapterExecutionTargetPaperclipBridge({
+      runId: "run-queue-groups",
+      target,
+      runtimeRootDir: path.join(remoteCwd, ".paperclip-runtime", "codex"),
+      adapterKey: "codex",
+      hostApiToken: "real-run-jwt",
+      hostApiUrl: api.origin,
+      onLog: async (_stream, chunk) => {
+        logs.push(chunk);
+      },
+    });
+    try {
+      expect(bridge?.env.PAPERCLIP_API_BRIDGE_MODE).toBe("queue_v1");
+      const call = (method: string, pathname: string) => fetch(`${bridge!.env.PAPERCLIP_API_URL}${pathname}`, {
+        method,
+        headers: { authorization: `Bearer ${bridge!.env.PAPERCLIP_API_KEY}`, "content-type": "application/json" },
+        body: "{}",
+      });
+      expect((await call("POST", "/api/companies/co-1/goals")).status).toBe(200);
+      expect((await call("PATCH", "/api/projects/project-1")).status).toBe(403);
+      // A never-offered route stays closed even with a group on.
+      expect((await call("PUT", "/api/agents/agent-1/bridge-access")).status).toBe(403);
+      expect(api.requests.map((request) => `${request.method} ${request.url}`)).toEqual(["POST /api/companies/co-1/goals"]);
+      expect(logs.join("")).toContain("[paperclip] bridge: allowed by group goals: POST /api/companies/co-1/goals\n");
+    } finally {
+      await bridge?.stop();
+      await api.close();
+    }
+  }, 20000);
+
   it("test_http2_forward_preserves_request_and_response_bytes", async () => {
     // Byte 0xC3 opens a two-byte UTF-8 sequence; 0x28 is not a valid
     // continuation byte, so this body is not valid UTF-8. The forward path

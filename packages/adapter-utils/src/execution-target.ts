@@ -39,7 +39,6 @@ import {
   createSandboxCallbackBridgeAsset,
   createSandboxCallbackBridgeToken,
   DEFAULT_SANDBOX_CALLBACK_BRIDGE_MAX_BODY_BYTES,
-  HTTP2_SANDBOX_CALLBACK_BRIDGE_ROUTE_ALLOWLIST,
   runSandboxBridgeControlCommand,
   SANDBOX_CALLBACK_BRIDGE_ENTRYPOINT,
   SANDBOX_CALLBACK_BRIDGE_HTTP2_MODE,
@@ -50,6 +49,10 @@ import {
   syncRemoteTextFilesWithHashSkip,
   syncSandboxCallbackBridgeEntrypoint,
 } from "./sandbox-callback-bridge.js";
+import {
+  createSandboxCallbackBridgeRouteAuthorizer,
+  formatSandboxCallbackBridgeGroupAllowedLog,
+} from "./sandbox-callback-bridge-route-groups.js";
 import {
   createHttp2BridgeServer,
   BridgeProcessCapacityError,
@@ -146,6 +149,13 @@ export interface AdapterSshExecutionTarget extends AdapterExecutionTargetWorkspa
   leaseId?: string | null;
   remoteCwd: string;
   spec: SshRemoteExecutionSpec;
+  /**
+   * Host-only names of the extra callback-bridge route groups the board opened
+   * for this agent (see `SANDBOX_CALLBACK_BRIDGE_ROUTE_GROUPS`). The host reads
+   * them when it builds the run. Absent or empty keeps the default allowlist.
+   * Unknown names are ignored. The value never enters the remote environment.
+   */
+  callbackBridgeRouteGroups?: readonly string[] | null;
 }
 
 /**
@@ -185,6 +195,13 @@ export interface SandboxLeaseAcquisition {
 export interface AdapterSandboxExecutionTarget extends AdapterExecutionTargetWorkspaceMetadata {
   kind: "remote";
   transport: "sandbox";
+  /**
+   * Host-only names of the extra callback-bridge route groups the board opened
+   * for this agent (see `SANDBOX_CALLBACK_BRIDGE_ROUTE_GROUPS`). The host reads
+   * them when it builds the run. Absent or empty keeps the default allowlist.
+   * Unknown names are ignored. The value never enters the remote environment.
+   */
+  callbackBridgeRouteGroups?: readonly string[] | null;
   providerKey?: string | null;
   /** Host-bound plugin task RPC. expectedTaskId pins an owner to its physical task after startup. */
   runnerTask?: (operation: unknown, context?: { executionContext?: unknown; expectedTaskId?: string }) => Promise<unknown>;
@@ -4492,6 +4509,29 @@ export async function startAdapterExecutionTargetPaperclipBridge(input: {
   // does not change.
   const forwardTimeoutMs = input.forwardTimeoutMs ?? DEFAULT_DUPLEX_BROKER_BUDGETS.forwardTimeoutMs;
 
+  // One route check for this run, used by both transports so HTTP/2 and the
+  // file queue give the same answer. With no groups it is the default
+  // allowlist. A call that passes only because of a group gets one run-log
+  // line (method and path only; no headers, body or token).
+  const routeAuthorizer = createSandboxCallbackBridgeRouteAuthorizer({
+    groups: target.callbackBridgeRouteGroups ?? null,
+    onGroupAllowed: (event) => {
+      void onLog("stdout", formatSandboxCallbackBridgeGroupAllowedLog(event)).catch(() => {});
+    },
+  });
+  if (routeAuthorizer.enabledGroups.length > 0) {
+    await onLog(
+      "stdout",
+      `[paperclip] bridge: extra route groups on for this run: ${routeAuthorizer.enabledGroups.join(", ")}\n`,
+    );
+  }
+  if (routeAuthorizer.unknownGroups.length > 0) {
+    await onLog(
+      "stderr",
+      `[paperclip] bridge: ignored unknown route groups: ${routeAuthorizer.unknownGroups.join(", ")}\n`,
+    );
+  }
+
   const runtimeRootDir =
     input.runtimeRootDir?.trim().length
       ? input.runtimeRootDir.trim()
@@ -4902,7 +4942,7 @@ export async function startAdapterExecutionTargetPaperclipBridge(input: {
           const http2Server = createHttp2BridgeServer({
             bridgeToken,
             forwardRequest: http2ForwardRequest,
-            routes: HTTP2_SANDBOX_CALLBACK_BRIDGE_ROUTE_ALLOWLIST,
+            authorizeRequest: routeAuthorizer.authorize,
             // The same resolved limit the launch environment hands the
             // sandbox-side gateway (`PAPERCLIP_BRIDGE_MAX_BODY_BYTES`,
             // below), so the host check and the gateway check enforce one
@@ -5018,6 +5058,7 @@ export async function startAdapterExecutionTargetPaperclipBridge(input: {
       maxBodyBytes,
       getRuntimeParentContext: input.getRuntimeParentContext,
       runtimeSpan: input.runtimeSpan,
+      authorizeRequest: (request) => routeAuthorizer.authorize(request),
       // The worker encodes binary bodies only at the queue boundary.
       handleRequest: (request, options) => forwardBridgeRequest(request, options?.signal, {
         reservation: options?.reservation,

@@ -66,6 +66,7 @@ import { BuiltInBundlePanel } from "../components/BuiltInBundlePanel";
 import { ConfigureBuiltInAgentModal } from "../components/ConfigureBuiltInAgentModal";
 import { TrustPresetSection } from "../components/TrustPresetSection";
 import { AgentProjectAccessSettings } from "../components/AgentProjectAccessSettings";
+import { AgentBridgeAccessSettings } from "../components/AgentBridgeAccessSettings";
 import { FileTree, buildFileTree } from "../components/FileTree";
 import { ScrollToBottom } from "../components/ScrollToBottom";
 import { SourceResolvedFoldCallout } from "../components/SourceResolvedFoldCallout";
@@ -1834,6 +1835,8 @@ export function ConfigurationTab({
           </div>
         </div>
       </AgentPanel> : null}
+
+      {content === "permissions" ? <AgentBridgeAccessSettings agent={agent} /> : null}
     </div>
   );
 }

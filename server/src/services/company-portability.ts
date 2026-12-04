@@ -4,7 +4,7 @@ import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { notifyAttentionRetentionWork } from "./retention-work-notifications.js";
 import { notifyIssueRecovery } from "./issue-recovery-notifications.js";
 import { createAgentLifecycle, requestAgentHireInTransaction, initializeImportedAgentConfigurationInTransaction, scheduleAgentLifecycle } from "./agent-lifecycle.js";
-import { agentAppearanceSchema, agentHarnessType, paperclipRunnerProfileForHarness, agentRunner, type AgentRunnerChoice } from "@paperclipai/shared";
+import { AGENT_BRIDGE_ROUTE_GROUPS_PERMISSION_KEY, agentAppearanceSchema, agentHarnessType, paperclipRunnerProfileForHarness, agentRunner, type AgentRunnerChoice } from "@paperclipai/shared";
 import { resolveNewAgentRunnerForCompany } from "./agent-runner-selection.js";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -4279,6 +4279,10 @@ export function companyPortabilityService(db: Db, storage?: StorageService) {
         if (Object.hasOwn(agent.permissions ?? {}, "interactions")) {
           delete portablePermissions.interactions;
           warnings.push(`Agent ${slug} interaction restrictions are not copied by company packages; configure them through the interaction-permissions CLI after import.`);
+        }
+        if (Object.hasOwn(agent.permissions ?? {}, AGENT_BRIDGE_ROUTE_GROUPS_PERMISSION_KEY)) {
+          delete portablePermissions[AGENT_BRIDGE_ROUTE_GROUPS_PERMISSION_KEY];
+          warnings.push(`Agent ${slug} Paperclip settings access is not copied by company packages; a board user turns it on again on the agent's Permissions page after import.`);
         }
         // A CEO's recorded hiring denial is a board choice, so it survives the
         // round trip even though export otherwise drops false values.

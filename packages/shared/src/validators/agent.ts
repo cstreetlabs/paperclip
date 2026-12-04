@@ -325,6 +325,7 @@ export const updateAgentPermissionsSchema = z.object({
   trustPreset: trustPresetSchema.optional(),
   authorizationPolicy: trustAuthorizationPolicySchema.optional(),
   interactions: z.never({ error: "Use /api/agents/:id/interaction-permissions to change interaction permissions" }).optional(),
+  bridgeRouteGroups: z.never({ error: "Use PUT /api/agents/:id/bridge-access to change Paperclip settings access" }).optional(),
 });
 
 export type UpdateAgentPermissions = z.infer<typeof updateAgentPermissionsSchema>;

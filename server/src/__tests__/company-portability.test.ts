@@ -674,6 +674,22 @@ describe("company portability", () => {
     expect(permissions("openceo")).not.toHaveProperty("ceoHiringDeniedBy");
   });
 
+  it("does not export an agent's Paperclip settings access groups", async () => {
+    agentSvc.list.mockResolvedValue([{
+      id: "bridge-agent", companyId: "company-1", name: "BridgeAgent", status: "idle", role: "engineer", title: null, icon: null,
+      reportsTo: null, capabilities: null, adapterType: "codex_local", adapterConfig: {}, runtimeConfig: {}, budgetMonthlyCents: 0,
+      permissions: { canCreateAgents: true, canCreateSkills: true, bridgeRouteGroups: ["goals"] }, metadata: null,
+    }]);
+
+    const exported = await companyPortabilityService({} as any).exportBundle("company-1", {
+      include: { company: true, agents: true, projects: false, issues: false, skills: false },
+    });
+
+    const agent = exported.manifest.agents.find((entry: { slug: string }) => entry.slug === "bridgeagent");
+    expect(agent?.permissions).not.toHaveProperty("bridgeRouteGroups");
+    expect(exported.warnings.some((warning: string) => warning.includes("Paperclip settings access is not copied"))).toBe(true);
+  });
+
   it("refuses to read external instruction roots without an instance-admin export grant", async () => {
     agentSvc.list.mockResolvedValue([{
       id: "external-agent",

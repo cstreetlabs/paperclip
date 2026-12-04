@@ -3182,6 +3182,7 @@ export type { BoardBootstrap, BoardBootstrapSession } from "./types/board-bootst
 export { readBoardBootstrap } from "./board-bootstrap.js";
 export * from "./provider-rate-limits.js";
 export * from "./agent-interaction-permissions.js";
+export * from "./agent-bridge-access.js";
 export * from "./run-failure-cause.js";
 export * from "./run-diagnostics.js";
 export {
