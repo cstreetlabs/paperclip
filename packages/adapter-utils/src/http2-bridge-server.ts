@@ -772,6 +772,9 @@ export interface CreateHttp2BridgeServerOptions {
   forwardRequest: Http2BridgeForwardHandler;
   /** The route allowlist. The default is {@link DEFAULT_SANDBOX_CALLBACK_BRIDGE_ROUTE_ALLOWLIST}. */
   routes?: readonly SandboxCallbackBridgeRouteRule[];
+  /** A per-run route check. When set, it replaces the `routes` check. It
+   * returns `null` to allow a request, or the denial reason for a 403. */
+  authorizeRequest?: (request: { method: string; path: string }) => string | null;
   /** The header allowlist. The default is {@link DEFAULT_SANDBOX_CALLBACK_BRIDGE_HEADER_ALLOWLIST}. */
   headerAllowlist?: readonly string[];
   /** The maximum request body size, in bytes. The default is {@link DEFAULT_SANDBOX_CALLBACK_BRIDGE_MAX_BODY_BYTES}. */
@@ -1125,6 +1128,8 @@ function denyRequest(
  */
 export function createHttp2BridgeServer(options: CreateHttp2BridgeServerOptions): Http2BridgeServerHandle {
   const routes = options.routes ?? DEFAULT_SANDBOX_CALLBACK_BRIDGE_ROUTE_ALLOWLIST;
+  const authorizeRoute = options.authorizeRequest ??
+    ((request: { method: string; path: string }) => authorizeSandboxCallbackBridgeRequestWithRoutes(request, routes));
   const headerAllowlist = options.headerAllowlist ?? DEFAULT_SANDBOX_CALLBACK_BRIDGE_HEADER_ALLOWLIST;
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_SANDBOX_CALLBACK_BRIDGE_MAX_BODY_BYTES;
   const pingIntervalMs = options.pingIntervalMs ?? DEFAULT_HTTP2_BRIDGE_PING_INTERVAL_MS;
@@ -1202,10 +1207,7 @@ export function createHttp2BridgeServer(options: CreateHttp2BridgeServerOptions)
       }
       const method = normalizeStreamMethod(headers[":method"]);
 
-      const denialReason = authorizeSandboxCallbackBridgeRequestWithRoutes(
-        { method, path: parsedPath.value.pathname },
-        routes,
-      );
+      const denialReason = authorizeRoute({ method, path: parsedPath.value.pathname });
       if (denialReason) {
         denyRequest(stream, 403, { error: denialReason }, bodyBounds);
         return;
