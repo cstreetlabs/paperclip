@@ -81,6 +81,8 @@ import {
   updateAgentPermissionsSchema,
   updateAgentPermissionGrantSchema,
   updateAgentInteractionPermissionsSchema,
+  updateAgentBridgeAccessSchema,
+  agentBridgeRouteGroupSchema,
   agentInteractionPermissionsSchema,
   addAgentProjectAccessSchema,
   updateAgentInstructionsPathSchema,
@@ -4143,6 +4145,25 @@ registry.registerPath({
   description: "Human permission managers only: requires board authentication and users:manage_permissions. A partial map sets true/false; null removes the override. Missing values preserve existing behavior. Does not change grants or start work. Every change is audited atomically.",
   request: { params: z.object({ id: z.string().uuid() }), body: jsonBody(updateAgentInteractionPermissionsSchema) },
   responses: { 200: r.ok(agentInteractionPermissionsResponse), 400: r.badRequest, 401: r.unauthorized,
+    403: r.forbidden, 404: r.notFound, 409: r.conflict },
+});
+
+const agentBridgeAccessResponse = z.object({
+  agentId: z.string().uuid(), companyId: z.string().uuid(), groups: z.array(agentBridgeRouteGroupSchema),
+});
+registry.registerPath({
+  method: "get", path: "/api/agents/{id}/bridge-access", tags: ["agents"],
+  summary: "Read an agent's Paperclip settings access groups",
+  description: "Requires agent configuration read access. Returns the extra callback-bridge route groups open for this agent's remote (SSH or sandbox) runs. Empty means the default route list only.",
+  request: { params: z.object({ id: z.string().uuid() }) },
+  responses: { 200: r.ok(agentBridgeAccessResponse), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+registry.registerPath({
+  method: "put", path: "/api/agents/{id}/bridge-access", tags: ["agents"],
+  summary: "Set an agent's Paperclip settings access groups",
+  description: "Human permission managers only: requires board authentication and users:manage_permissions; agents always get 403. Replaces the group list; an empty list turns all groups off. Applies from the agent's next run. A group only removes the bridge route block; the server still checks every call. Every change is audited with before and after.",
+  request: { params: z.object({ id: z.string().uuid() }), body: jsonBody(updateAgentBridgeAccessSchema) },
+  responses: { 200: r.ok(agentBridgeAccessResponse), 400: r.badRequest, 401: r.unauthorized,
     403: r.forbidden, 404: r.notFound, 409: r.conflict },
 });
 

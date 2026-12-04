@@ -5,7 +5,7 @@ import { assertProviderApiPlacementPolicy, managedCursorApiDefaultEnabled, resol
 import { isObjectJournalBusyError } from "../services/object-byte-journal.js";
 import { readTaskPanelActivations } from "../services/plugin-task-panels.js";
 import { enqueueNativeRuntimeResponse } from "../services/native-runtime/native-runtime-response-delivery.js";
-import { latestFailedRunsByAgent } from "@paperclipai/shared";
+import { AGENT_BRIDGE_ROUTE_GROUPS_PERMISSION_KEY, latestFailedRunsByAgent } from "@paperclipai/shared";
 import { agentConfigurationSpec } from "@paperclipai/shared";
 import { agentConfigurationRevision, restoreAgentConfigurationRedactions } from "../lib/agent-configuration-revision.js";
 import { CEO_HIRING_DENIAL_KEY, ceoHiringDenial, normalizeAgentPermissions } from "../lib/agent-permissions.js";
@@ -5671,6 +5671,10 @@ export function agentRoutes(
   router.patch("/agents/:id", (req, _res, next) => {
     if (req.body?.permissions && typeof req.body.permissions === "object" && hasOwn(req.body.permissions, "interactions")) {
       throw unprocessable("Use /api/agents/:id/interaction-permissions to change interaction permissions");
+    }
+    if (req.body?.permissions && typeof req.body.permissions === "object"
+      && hasOwn(req.body.permissions, AGENT_BRIDGE_ROUTE_GROUPS_PERMISSION_KEY)) {
+      throw unprocessable("Use PUT /api/agents/:id/bridge-access to change Paperclip settings access");
     }
     next();
   }, validate(updateAgentSchema), async (req, res) => {

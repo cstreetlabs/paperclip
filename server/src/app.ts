@@ -118,6 +118,7 @@ import { statusCardRoutes } from "./routes/status-cards.js";
 import { teamsCatalogRoutes } from "./routes/teams-catalog.js";
 import { agentRoutes } from "./routes/agents.js";
 import { agentInteractionPermissionRoutes } from "./routes/agent-interaction-permissions.js";
+import { agentBridgeAccessRoutes } from "./routes/agent-bridge-access.js";
 import { agentPermissionGrantRoutes } from "./routes/agent-permission-grants.js";
 import { resolveAgentRunnerTargetForCompany } from "./services/agent-runner-selection.js";
 import type { SetupTokenSessionService } from "./services/setup-token-session.js";
@@ -894,6 +895,7 @@ export async function createApp(
   );
   api.use(agentPermissionGrantRoutes(db));
   api.use(agentInteractionPermissionRoutes(db));
+  api.use(agentBridgeAccessRoutes(db));
   api.use(assetRoutes(db, opts.storageService));
   api.use(agentProfileAvatarRoutes(db, opts.storageService));
   api.use(projectToolRoutes(db));

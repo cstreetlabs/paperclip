@@ -78,6 +78,7 @@ import {
 } from "../execution-workspace-policy.js";
 import { evaluateExecutionAllowlist } from "../execution-allowlist.js";
 import type { Db, agents } from "@paperclipai/db";
+import { stampAgentBridgeRouteGroups } from "../agent-bridge-access.js";
 import type {
   Environment,
   IssueExecutionWorkspaceSettings,
@@ -1766,6 +1767,9 @@ async function prepareHeartbeatWorkspaceLocked(db: Db, input: HeartbeatWorkspace
   await bindIssueToPersistedExecutionWorkspace(persistedExecutionWorkspace);
   const workspaceRealization = realizationResult.workspaceRealization;
   const executionTarget = realizationResult.executionTarget;
+  // The board-chosen Paperclip settings access groups for this agent's remote
+  // run. Host-only; the bridge reads them when it starts.
+  await stampAgentBridgeRouteGroups(db, { agentId: agent.id, companyId: agent.companyId, target: executionTarget });
   if (ensureTaskWorkspace && executionTarget?.kind === "remote" && executionTarget.transport === "sandbox" && executionTarget.runnerTask) {
     if (executionTarget.leaseId !== acquiredEnvironment.lease.id) throw new Error("Workspace Launcher lease changed before task admission");
     const ensure = ensureTaskWorkspace;
